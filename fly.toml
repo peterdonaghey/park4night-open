@@ -1,0 +1,23 @@
+app = "park4night-scraper"
+primary_region = "lhr"
+
+[build]
+
+[env]
+  PYTHONUNBUFFERED = "1"
+
+# Worker process — no HTTP service
+[processes]
+  scraper = "python3 scraper.py places"
+  comments = "python3 scrape_comments.py"
+  images = "python3 scrape_images.py"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+  processes = ["scraper", "comments", "images"]
+
+[[mounts]]
+  source = "scraper_data"
+  destination = "/data"
+  processes = ["scraper", "comments", "images"]
