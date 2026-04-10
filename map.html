@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Open Camp Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+  #map { width: 100vw; height: 100vh; }
+
+  /* --- Override default cluster styles --- */
+  .marker-cluster-small, .marker-cluster-medium, .marker-cluster-large {
+    background: rgba(255,255,255,0.15);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    border-radius: 50%;
+  }
+  .marker-cluster-small div, .marker-cluster-medium div, .marker-cluster-large div {
+    background: rgba(120, 190, 160, 0.85);
+    color: #fff;
+    font-weight: 600;
+    font-size: 13px;
+    border-radius: 50%;
+    width: 34px; height: 34px;
+    margin: 3px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+  }
+  .marker-cluster-medium div { background: rgba(200, 160, 100, 0.85); width: 38px; height: 38px; margin: 4px; }
+  .marker-cluster-large div  { background: rgba(190, 120, 120, 0.85); width: 44px; height: 44px; margin: 5px; font-size: 14px; }
+
+  /* --- Filter FAB --- */
+  .filter-fab {
+    position: absolute; bottom: 24px; right: 24px; z-index: 1001;
+    width: 52px; height: 52px; border-radius: 50%;
+    background: rgba(255,255,255,0.92); border: none;
+    box-shadow: 0 3px 14px rgba(0,0,0,0.25);
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: transform 0.2s;
+    backdrop-filter: blur(8px);
+  }
+  .filter-fab:hover { transform: scale(1.08); }
+  .filter-fab svg { width: 24px; height: 24px; }
+
+  /* --- Modal backdrop --- */
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 1100;
+    background: rgba(0,0,0,0.3);
+    backdrop-filter: blur(2px);
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.25s;
+  }
+  .modal-backdrop.open { opacity: 1; pointer-events: all; }
+
+  /* --- Filter drawer --- */
+  .filter-drawer {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 1200;
+    background: rgba(255, 252, 248, 0.95);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-radius: 20px 20px 0 0;
+    max-height: 70vh; overflow-y: auto;
+    padding: 0 20px 24px;
+    transform: translateY(100%);
+    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 -8px 40px rgba(0,0,0,0.15);
+  }
+  .filter-drawer.open { transform: translateY(0); }
+
+  .drawer-handle {
+    width: 36px; height: 4px; border-radius: 2px;
+    background: #ccc; margin: 12px auto 16px;
+  }
+  .drawer-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 14px;
+  }
+  .drawer-header h2 { font-size: 18px; font-weight: 700; color: #2d3436; }
+  .drawer-actions { display: flex; gap: 8px; }
+  .drawer-actions button {
+    background: none; border: 1px solid #ddd; border-radius: 8px;
+    padding: 4px 12px; font-size: 12px; cursor: pointer; color: #555;
+    transition: background 0.15s;
+  }
+  .drawer-actions button:hover { background: #f0f0f0; }
+
+  .cat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 8px;
+  }
+  .cat-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; border-radius: 12px;
+    cursor: pointer; transition: all 0.15s;
+    border: 2px solid transparent;
+    user-select: none;
+  }
+  .cat-item.active { background: rgba(120, 190, 160, 0.12); border-color: rgba(120, 190, 160, 0.4); }
+  .cat-item:not(.active) { opacity: 0.4; }
+  .cat-item:hover { background: rgba(120, 190, 160, 0.08); }
+  .cat-icon { width: 32px; height: 32px; flex-shrink: 0; }
+  .cat-label { font-size: 13px; font-weight: 500; color: #2d3436; line-height: 1.2; }
+  .cat-count { font-size: 11px; color: #999; }
+
+  /* --- Stats --- */
+  .stats-bar {
+    position: absolute; bottom: 24px; left: 12px; z-index: 1000;
+    background: rgba(255,252,248,0.9); border-radius: 10px; padding: 6px 14px;
+    font-size: 12px; color: #666;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  }
+
+  /* --- Popup --- */
+  .leaflet-popup-content-wrapper {
+    border-radius: 14px !important;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.15) !important;
+    padding: 0 !important;
+  }
+  .leaflet-popup-content { margin: 0 !important; width: auto !important; }
+  .leaflet-popup-tip { box-shadow: 0 4px 20px rgba(0,0,0,0.1) !important; }
+
+  .pp { padding: 16px 18px; min-width: 280px; max-width: 340px; }
+  .pp-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .pp-icon { width: 28px; height: 28px; flex-shrink: 0; }
+  .pp-cat { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+  .pp h3 { font-size: 16px; font-weight: 700; color: #2d3436; margin: 0 0 6px; line-height: 1.3; }
+  .pp-meta { font-size: 12px; color: #777; margin-bottom: 6px; }
+  .pp-meta .stars { color: #e8a838; letter-spacing: 1px; }
+  .pp-desc {
+    font-size: 13px; color: #555; line-height: 1.5;
+    max-height: 80px; overflow-y: auto; margin-bottom: 8px;
+  }
+  .pp-link {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 12px; color: #78bea0; text-decoration: none; font-weight: 600;
+  }
+  .pp-link:hover { text-decoration: underline; }
+
+  .leaflet-control-layers-toggle { width: 30px !important; height: 30px !important; }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<button class="filter-fab" id="filterFab" title="Filter categories">
+  <svg viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round">
+    <line x1="4" y1="6" x2="20" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="9" y1="18" x2="15" y2="18"/>
+  </svg>
+</button>
+
+<div class="modal-backdrop" id="backdrop"></div>
+<div class="filter-drawer" id="drawer">
+  <div class="drawer-handle"></div>
+  <div class="drawer-header">
+    <h2>Categories</h2>
+    <div class="drawer-actions">
+      <button id="btnAll">All</button>
+      <button id="btnNone">None</button>
+    </div>
+  </div>
+  <div class="cat-grid" id="catGrid"></div>
+</div>
+
+<div class="stats-bar" id="stats"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+
+// --- Solarpunk pastel SVG icons (inline, royalty-free) ---
+const ICONS = {
+  PN: { // Free overnight — moon + stars
+    color: '#78bea0',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#78bea0" opacity="0.15"/>
+      <path d="M20 10a8 8 0 1 0-4.5 14.3A6 6 0 0 1 20 10z" fill="#78bea0"/>
+      <circle cx="22" cy="8" r="1.2" fill="#78bea0"/><circle cx="25" cy="12" r="0.8" fill="#78bea0"/>
+    </svg>`
+  },
+  P: { // Day parking
+    color: '#a0b4c8',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#a0b4c8" opacity="0.15"/>
+      <rect x="10" y="7" width="12" height="18" rx="3" fill="#a0b4c8" opacity="0.3"/>
+      <text x="16" y="21" text-anchor="middle" font-size="14" font-weight="700" fill="#a0b4c8">P</text>
+    </svg>`
+  },
+  PJ: { // Scenic parking — mountain + sun
+    color: '#7eb8d8',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#7eb8d8" opacity="0.15"/>
+      <circle cx="22" cy="10" r="3" fill="#f0c87a" opacity="0.7"/>
+      <path d="M4 24 L12 14 L18 20 L22 16 L28 24Z" fill="#7eb8d8"/>
+    </svg>`
+  },
+  APN: { // Paid overnight — moon + coin
+    color: '#e8c478',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#e8c478" opacity="0.15"/>
+      <path d="M18 8a7 7 0 1 0-3.5 12A5 5 0 0 1 18 8z" fill="#e8c478" opacity="0.6"/>
+      <circle cx="22" cy="20" r="5" fill="#e8c478"/><text x="22" y="23" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">$</text>
+    </svg>`
+  },
+  CC: { // Campsite — tent
+    color: '#e8a07a',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#e8a07a" opacity="0.15"/>
+      <path d="M16 8 L6 24 H26 Z" fill="#e8a07a" opacity="0.3"/>
+      <path d="M16 8 L6 24 H26 Z" stroke="#e8a07a" stroke-width="1.5" fill="none"/>
+      <line x1="16" y1="8" x2="16" y2="24" stroke="#e8a07a" stroke-width="1"/>
+    </svg>`
+  },
+  C: null, // alias — set below
+  AR: { // Service area — wrench
+    color: '#b088c0',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#b088c0" opacity="0.15"/>
+      <path d="M20 8c-2 0-3.5 1.5-3.5 3.5 0 .5.1 1 .3 1.4L9 20.7a1.5 1.5 0 1 0 2.1 2.1l7.8-7.8c.5.2 1 .3 1.4.3 2 0 3.5-1.5 3.5-3.5l-2.5 2.5-2-2L20 8z" fill="#b088c0"/>
+    </svg>`
+  },
+  DS: { // Dump station — water drops
+    color: '#b8a088',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#b8a088" opacity="0.15"/>
+      <path d="M16 7 C16 7 10 14 10 18a6 6 0 0 0 12 0c0-4-6-11-6-11z" fill="#b8a088" opacity="0.6"/>
+      <path d="M16 7 C16 7 10 14 10 18a6 6 0 0 0 12 0c0-4-6-11-6-11z" stroke="#b8a088" stroke-width="1.2" fill="none"/>
+    </svg>`
+  },
+  AC: { // Private camper — van + lock
+    color: '#d4908a',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#d4908a" opacity="0.15"/>
+      <rect x="5" y="12" width="18" height="10" rx="2" fill="#d4908a" opacity="0.5"/>
+      <path d="M23 16 L27 16 L27 22 L23 22" fill="#d4908a" opacity="0.5"/>
+      <circle cx="10" cy="23" r="2" fill="#d4908a"/><circle cx="22" cy="23" r="2" fill="#d4908a"/>
+      <rect x="22" y="8" width="6" height="7" rx="1" fill="none" stroke="#d4908a" stroke-width="1.5"/>
+      <path d="M24 8V6a2 2 0 0 1 4 0v2" stroke="#d4908a" stroke-width="1.2" fill="none"/>
+    </svg>`
+  },
+  ACC_P: { // Paid camper area — van + $
+    color: '#d4b878',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#d4b878" opacity="0.15"/>
+      <rect x="4" y="13" width="16" height="9" rx="2" fill="#d4b878" opacity="0.5"/>
+      <path d="M20 17 L24 17 L24 22 L20 22" fill="#d4b878" opacity="0.5"/>
+      <circle cx="9" cy="23" r="2" fill="#d4b878"/><circle cx="19" cy="23" r="2" fill="#d4b878"/>
+      <circle cx="26" cy="11" r="5" fill="#d4b878"/><text x="26" y="14" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">$</text>
+    </svg>`
+  },
+  ACC_G: { // Free camper area — van + check
+    color: '#6cc4a0',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#6cc4a0" opacity="0.15"/>
+      <rect x="4" y="13" width="16" height="9" rx="2" fill="#6cc4a0" opacity="0.5"/>
+      <path d="M20 17 L24 17 L24 22 L20 22" fill="#6cc4a0" opacity="0.5"/>
+      <circle cx="9" cy="23" r="2" fill="#6cc4a0"/><circle cx="19" cy="23" r="2" fill="#6cc4a0"/>
+      <path d="M23 10 L25.5 13 L29 8" stroke="#6cc4a0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>`
+  },
+  EP: { // Picnic area — tree
+    color: '#70c4a0',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#70c4a0" opacity="0.15"/>
+      <path d="M16 6 L10 16 H14 L9 24 H23 L18 16 H22 Z" fill="#70c4a0"/>
+      <rect x="15" y="24" width="2" height="4" fill="#b8a088"/>
+    </svg>`
+  },
+  FE: { // Farm / Vineyard — leaf
+    color: '#c4a070',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#c4a070" opacity="0.15"/>
+      <path d="M10 24 Q10 14 20 8 Q22 18 14 24 Z" fill="#c4a070" opacity="0.6"/>
+      <path d="M10 24 Q10 14 20 8" stroke="#c4a070" stroke-width="1.5" fill="none"/>
+      <path d="M13 21 Q14 17 18 13" stroke="#c4a070" stroke-width="1" fill="none"/>
+    </svg>`
+  },
+  F: null, // alias — set below
+  OFF: { // Off-road — tire
+    color: '#8898a8',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#8898a8" opacity="0.15"/>
+      <circle cx="16" cy="16" r="8" fill="none" stroke="#8898a8" stroke-width="2.5"/>
+      <circle cx="16" cy="16" r="3" fill="#8898a8"/>
+      <line x1="16" y1="5" x2="16" y2="8" stroke="#8898a8" stroke-width="2"/>
+      <line x1="16" y1="24" x2="16" y2="27" stroke="#8898a8" stroke-width="2"/>
+      <line x1="5" y1="16" x2="8" y2="16" stroke="#8898a8" stroke-width="2"/>
+      <line x1="24" y1="16" x2="27" y2="16" stroke="#8898a8" stroke-width="2"/>
+    </svg>`
+  },
+  OR: { // Rest area — bench
+    color: '#a8b8c0',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#a8b8c0" opacity="0.15"/>
+      <rect x="7" y="15" width="18" height="3" rx="1.5" fill="#a8b8c0"/>
+      <rect x="9" y="18" width="2" height="6" fill="#a8b8c0"/><rect x="21" y="18" width="2" height="6" fill="#a8b8c0"/>
+      <rect x="7" y="11" width="2" height="7" fill="#a8b8c0"/>
+    </svg>`
+  },
+  SN: { // On the road — road
+    color: '#6898a8',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#6898a8" opacity="0.15"/>
+      <path d="M10 26 L14 6 L18 6 L22 26 Z" fill="#6898a8" opacity="0.4"/>
+      <line x1="16" y1="9" x2="16" y2="13" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>
+      <line x1="16" y1="16" x2="16" y2="20" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>
+      <line x1="16" y1="23" x2="16" y2="25" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>`
+  },
+  ASS: { // Dealer / service — gear
+    color: '#98a0a8',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#98a0a8" opacity="0.15"/>
+      <circle cx="16" cy="16" r="5" fill="none" stroke="#98a0a8" stroke-width="2"/>
+      <circle cx="16" cy="16" r="2" fill="#98a0a8"/>
+      ${[0,45,90,135,180,225,270,315].map(a => {
+        const r = 9, x = 16 + r * Math.cos(a*Math.PI/180), y = 16 + r * Math.sin(a*Math.PI/180);
+        return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.5" fill="#98a0a8"/>`;
+      }).join('')}
+    </svg>`
+  },
+  ACC_PR: { // Private area — shield
+    color: '#d4908a',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#d4908a" opacity="0.15"/>
+      <path d="M16 6 L8 10 V18 C8 23 16 27 16 27 S24 23 24 18 V10 Z" fill="#d4908a" opacity="0.4" stroke="#d4908a" stroke-width="1.2"/>
+      <path d="M13 16 L15 18.5 L20 13" stroke="#d4908a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>`
+  },
+  PSS: { // Service point — tap/faucet
+    color: '#9880b8',
+    svg: `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="15" fill="#9880b8" opacity="0.15"/>
+      <path d="M12 10 H20 V14 H18 V18 A4 4 0 0 1 14 18 V14 H12 Z" fill="#9880b8" opacity="0.5"/>
+      <path d="M16 22 L14 26" stroke="#9880b8" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M16 22 L16 26" stroke="#9880b8" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M16 22 L18 26" stroke="#9880b8" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>`
+  },
+};
+
+// Aliases
+ICONS.C = ICONS.CC;
+ICONS.F = ICONS.FE;
+
+const DEFAULT_ICON = {
+  color: '#a0a0a0',
+  svg: `<svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="15" fill="#a0a0a0" opacity="0.15"/>
+    <circle cx="16" cy="16" r="6" fill="#a0a0a0" opacity="0.5"/></svg>`
+};
+
+const CATEGORIES = {};
+for (const [k,v] of Object.entries(ICONS)) {
+  if (v) CATEGORIES[k] = { name: getCatName(k), color: v.color, svg: v.svg };
+}
+
+function getCatName(code) {
+  const names = {
+    PN: 'Free overnight', P: 'Day parking', PJ: 'Scenic parking',
+    APN: 'Paid overnight', CC: 'Campsite', C: 'Campsite',
+    AR: 'Service area', DS: 'Dump station', AC: 'Private camper',
+    ACC_P: 'Paid camper area', ACC_G: 'Free camper area',
+    EP: 'Picnic area', FE: 'Farm / Vineyard', F: 'Farm stay',
+    OFF: 'Off-road / 4x4', OR: 'Rest area', SN: 'On the road',
+    ASS: 'Dealer / service', ACC_PR: 'Private area', PSS: 'Service point',
+  };
+  return names[code] || 'Other';
+}
+
+function getCat(code) {
+  return CATEGORIES[code] || { name: 'Other', color: DEFAULT_ICON.color, svg: DEFAULT_ICON.svg };
+}
+
+function createIcon(cat) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="width:30px;height:30px;filter:drop-shadow(0 2px 3px rgba(0,0,0,0.3))">${cat.svg}</div>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    popupAnchor: [0, -15],
+  });
+}
+
+function makePopup(p) {
+  const cat = getCat(p.category);
+  const stars = p.rating ? `<span class="stars">${'★'.repeat(Math.round(p.rating))}${'☆'.repeat(5 - Math.round(p.rating))}</span> ${p.rating.toFixed(1)}` : '';
+  const reviews = p.reviews ? `${p.reviews} reviews` : '';
+  const height = p.height_limit ? `${p.height_limit}m limit` : '';
+  const price = p.price_low ? `€${p.price_low}${p.price_high && p.price_high !== p.price_low ? '–€' + p.price_high : ''}/night` : '';
+  const capacity = p.capacity ? `${p.capacity} spaces` : '';
+  const meta = [stars, reviews, height, price, capacity].filter(Boolean).join(' · ');
+
+  return `<div class="pp">
+    <div class="pp-head">
+      <div class="pp-icon">${cat.svg}</div>
+      <span class="pp-cat" style="color:${cat.color}">${cat.name}</span>
+    </div>
+    <h3>${p.name || p.address || 'Unnamed'}</h3>
+    <div class="pp-meta">${meta}</div>
+    ${p.address ? `<div class="pp-meta">${p.address}</div>` : ''}
+    ${p.description ? `<div class="pp-desc">${p.description}</div>` : ''}
+    <a class="pp-link" href="https://www.google.com/maps?q=${p.lat},${p.lon}" target="_blank">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+      Google Maps
+    </a>
+  </div>`;
+}
+
+// --- Modal logic ---
+const fab = document.getElementById('filterFab');
+const drawer = document.getElementById('drawer');
+const backdrop = document.getElementById('backdrop');
+
+function openDrawer() { drawer.classList.add('open'); backdrop.classList.add('open'); }
+function closeDrawer() { drawer.classList.remove('open'); backdrop.classList.remove('open'); }
+fab.addEventListener('click', openDrawer);
+backdrop.addEventListener('click', closeDrawer);
+
+// --- Map ---
+const map = L.map('map').setView([48.5, 10], 5);
+
+const streets = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  maxZoom: 19, subdomains: 'abcd',
+  attribution: '© OpenStreetMap, © CARTO | Community data'
+});
+const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+  maxZoom: 19, attribution: '© Esri, Maxar'
+});
+const satelliteHybrid = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 });
+const labelsOverlay = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd' });
+const hybrid = L.layerGroup([satelliteHybrid, labelsOverlay]);
+
+hybrid.addTo(map);
+L.control.layers({ 'Hybrid': hybrid, 'Streets': streets, 'Satellite': satellite }, null, { position: 'topleft' }).addTo(map);
+
+const clusters = L.markerClusterGroup({
+  maxClusterRadius: 50, spiderfyOnMaxZoom: true,
+  showCoverageOnHover: false, chunkedLoading: true,
+});
+
+let allMarkers = [];
+let activeCategories = new Set(Object.keys(CATEGORIES));
+activeCategories.add('_other');
+
+function updateFilters() {
+  clusters.clearLayers();
+  let shown = 0;
+  for (const { marker, category } of allMarkers) {
+    const key = CATEGORIES[category] ? category : '_other';
+    if (activeCategories.has(key)) { clusters.addLayer(marker); shown++; }
+  }
+  document.getElementById('stats').textContent = `${shown.toLocaleString()} / ${allMarkers.length.toLocaleString()} places`;
+  // Update grid item states
+  document.querySelectorAll('.cat-item').forEach(el => {
+    el.classList.toggle('active', activeCategories.has(el.dataset.cat));
+  });
+}
+
+// --- Select all / none ---
+document.getElementById('btnAll').addEventListener('click', () => {
+  activeCategories = new Set(Object.keys(CATEGORIES));
+  activeCategories.add('_other');
+  updateFilters();
+});
+document.getElementById('btnNone').addEventListener('click', () => {
+  activeCategories.clear();
+  updateFilters();
+});
+
+// --- Load data ---
+fetch('data/sample.geojson')
+  .then(r => r.json())
+  .then(data => {
+    const categoryCounts = {};
+
+    for (const feature of data.features) {
+      const p = feature.properties;
+      const [lon, lat] = feature.geometry.coordinates;
+      p.lat = lat; p.lon = lon;
+      const cat = getCat(p.category);
+      const marker = L.marker([lat, lon], { icon: createIcon(cat) });
+      marker.bindPopup(() => makePopup(p), { maxWidth: 360, minWidth: 280 });
+      allMarkers.push({ marker, category: p.category });
+
+      const key = CATEGORIES[p.category] ? p.category : '_other';
+      categoryCounts[key] = (categoryCounts[key] || 0) + 1;
+    }
+
+    // Build category grid
+    const grid = document.getElementById('catGrid');
+    const sorted = Object.entries(categoryCounts).sort((a, b) => b[1] - a[1]);
+
+    for (const [key, count] of sorted) {
+      const cat = key === '_other' ? { name: 'Other', svg: DEFAULT_ICON.svg } : CATEGORIES[key];
+      const item = document.createElement('div');
+      item.className = 'cat-item active';
+      item.dataset.cat = key;
+      item.innerHTML = `
+        <div class="cat-icon">${cat.svg}</div>
+        <div><div class="cat-label">${cat.name}</div><div class="cat-count">${count}</div></div>`;
+      item.addEventListener('click', () => {
+        if (activeCategories.has(key)) activeCategories.delete(key);
+        else activeCategories.add(key);
+        updateFilters();
+      });
+      grid.appendChild(item);
+    }
+
+    updateFilters();
+    map.addLayer(clusters);
+  });
+</script>
+</body>
+</html>

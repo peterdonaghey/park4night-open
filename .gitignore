@@ -1,0 +1,7 @@
+images/
+data/
+*.db
+*.db-shm
+*.db-wal
+*.log
+__pycache__/

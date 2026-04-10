@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PARK4NIGHT SCRAPER // MISSION CONTROL</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=VT323&family=Press+Start+2P&display=swap');
+
+  :root {
+    --green: #39ff14;
+    --amber: #ffbf00;
+    --red: #ff3131;
+    --cyan: #00fff7;
+    --magenta: #ff00ff;
+    --bg: #0a0a0a;
+    --panel: #111;
+    --border: #333;
+    --scanline: rgba(0, 255, 20, 0.03);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--green);
+    font-family: 'VT323', monospace;
+    font-size: 18px;
+    overflow-x: hidden;
+    min-height: 100vh;
+  }
+
+  /* CRT scanline overlay */
+  body::after {
+    content: '';
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      var(--scanline) 2px,
+      var(--scanline) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* Flicker animation */
+  @keyframes flicker {
+    0%, 100% { opacity: 1; }
+    92% { opacity: 1; }
+    93% { opacity: 0.8; }
+    94% { opacity: 1; }
+    96% { opacity: 0.9; }
+    97% { opacity: 1; }
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
+  }
+
+  @keyframes pulse-glow {
+    0%, 100% { text-shadow: 0 0 5px currentColor; }
+    50% { text-shadow: 0 0 20px currentColor, 0 0 40px currentColor; }
+  }
+
+  @keyframes scroll-text {
+    0% { transform: translateX(100%); }
+    100% { transform: translateX(-100%); }
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px;
+    animation: flicker 8s infinite;
+  }
+
+  /* HEADER */
+  .header {
+    text-align: center;
+    border: 2px solid var(--green);
+    padding: 15px;
+    margin-bottom: 20px;
+    position: relative;
+    background: linear-gradient(180deg, rgba(57,255,20,0.05) 0%, transparent 100%);
+  }
+
+  .header h1 {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 22px;
+    color: var(--cyan);
+    text-shadow: 0 0 10px var(--cyan), 0 0 30px var(--cyan);
+    letter-spacing: 3px;
+    margin-bottom: 8px;
+  }
+
+  .header .subtitle {
+    color: var(--amber);
+    font-size: 16px;
+    letter-spacing: 5px;
+  }
+
+  .header .live-dot {
+    display: inline-block;
+    width: 10px; height: 10px;
+    background: var(--red);
+    border-radius: 50%;
+    animation: blink 1s infinite;
+    margin-right: 8px;
+    box-shadow: 0 0 10px var(--red);
+  }
+
+  /* TICKER BAR */
+  .ticker {
+    border: 1px solid var(--border);
+    background: #0d0d0d;
+    padding: 6px 0;
+    margin-bottom: 20px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .ticker-text {
+    display: inline-block;
+    animation: scroll-text 30s linear infinite;
+    color: var(--amber);
+    font-size: 16px;
+  }
+
+  /* PANELS */
+  .panels {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .panel {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    padding: 16px;
+    position: relative;
+  }
+
+  .panel::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--green), transparent);
+  }
+
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed var(--border);
+  }
+
+  .panel-title {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 12px;
+    letter-spacing: 2px;
+  }
+
+  .panel-title.scraper { color: var(--cyan); }
+  .panel-title.images { color: var(--magenta); }
+  .panel-title.comments { color: var(--amber); }
+
+  .status-badge {
+    padding: 3px 10px;
+    font-size: 14px;
+    border: 1px solid;
+    letter-spacing: 2px;
+  }
+
+  .status-badge.running {
+    color: var(--green);
+    border-color: var(--green);
+    animation: pulse-glow 2s infinite;
+  }
+
+  .status-badge.idle {
+    color: #666;
+    border-color: #444;
+  }
+
+  /* PROGRESS BAR */
+  .progress-container {
+    margin: 10px 0;
+  }
+
+  .progress-label {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 4px;
+    font-size: 16px;
+  }
+
+  .progress-pct {
+    font-size: 28px;
+    font-weight: bold;
+  }
+
+  .progress-bar-outer {
+    height: 28px;
+    border: 1px solid var(--border);
+    background: #0a0a0a;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .progress-bar-inner {
+    height: 100%;
+    transition: width 1s ease;
+    position: relative;
+  }
+
+  .progress-bar-inner::after {
+    content: '';
+    position: absolute;
+    top: 0; right: 0;
+    width: 2px; height: 100%;
+    background: white;
+    animation: blink 0.5s infinite;
+  }
+
+  .progress-bar-inner.scraper {
+    background: repeating-linear-gradient(
+      90deg, #00888870, var(--cyan) 3px, #00888870 6px
+    );
+    box-shadow: 0 0 15px var(--cyan);
+  }
+
+  .progress-bar-inner.images {
+    background: repeating-linear-gradient(
+      90deg, #88008870, var(--magenta) 3px, #88008870 6px
+    );
+    box-shadow: 0 0 15px var(--magenta);
+  }
+
+  .progress-bar-inner.comments {
+    background: repeating-linear-gradient(
+      90deg, #888800, var(--amber) 3px, #888800 6px
+    );
+    box-shadow: 0 0 15px var(--amber);
+  }
+
+  /* STATS GRID */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .stat {
+    background: #0a0a0a;
+    border: 1px solid var(--border);
+    padding: 8px 10px;
+    text-align: center;
+  }
+
+  .stat-label {
+    color: #666;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+  }
+
+  .stat-value {
+    font-size: 24px;
+    margin-top: 2px;
+  }
+
+  /* LOG WINDOW */
+  .log-window {
+    margin-top: 10px;
+    background: #050505;
+    border: 1px solid var(--border);
+    padding: 8px;
+    font-size: 14px;
+    color: #888;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    height: 28px;
+    line-height: 28px;
+  }
+
+  .log-window .prompt {
+    color: var(--green);
+  }
+
+  /* FOOTER */
+  .footer {
+    text-align: center;
+    margin-top: 20px;
+    color: #444;
+    font-size: 14px;
+    border-top: 1px solid var(--border);
+    padding-top: 10px;
+  }
+
+  .footer .update-time {
+    color: var(--green);
+  }
+
+  /* ASCII art section */
+  .ascii-divider {
+    text-align: center;
+    color: #333;
+    font-size: 12px;
+    margin: 6px 0;
+    letter-spacing: 2px;
+    overflow: hidden;
+  }
+
+  /* DB summary panel */
+  .db-panel {
+    border: 1px solid var(--green);
+    background: var(--panel);
+    padding: 14px;
+    margin-top: 16px;
+  }
+
+  .db-panel .panel-title {
+    color: var(--green);
+    margin-bottom: 10px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- HEADER -->
+  <div class="header">
+    <h1>PARK4NIGHT</h1>
+    <div class="subtitle">
+      <span class="live-dot"></span>
+      SCRAPER MISSION CONTROL
+    </div>
+  </div>
+
+  <!-- TICKER -->
+  <div class="ticker">
+    <span class="ticker-text" id="ticker">
+      INITIALIZING TELEMETRY FEED...
+    </span>
+  </div>
+
+  <!-- SCRAPER PANELS -->
+  <div class="panels">
+
+    <!-- MAIN SCRAPER -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title scraper">// GRID SCRAPER</span>
+        <span class="status-badge" id="scraper-status">--</span>
+      </div>
+      <div class="progress-container">
+        <div class="progress-label">
+          <span>GRID COVERAGE</span>
+          <span class="progress-pct scraper" id="scraper-pct" style="color:var(--cyan)">0%</span>
+        </div>
+        <div class="progress-bar-outer">
+          <div class="progress-bar-inner scraper" id="scraper-bar" style="width:0%"></div>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-label">CELLS DONE</div>
+          <div class="stat-value" id="scraper-cells" style="color:var(--cyan)">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">TOTAL CELLS</div>
+          <div class="stat-value" id="scraper-total" style="color:var(--cyan)">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">PLACES FOUND</div>
+          <div class="stat-value" id="scraper-places" style="color:var(--cyan)">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">SPEED</div>
+          <div class="stat-value" id="scraper-rate" style="color:var(--cyan)">--</div>
+        </div>
+      </div>
+      <div class="log-window">
+        <span class="prompt">&gt;</span> <span id="scraper-log">waiting...</span>
+      </div>
+    </div>
+
+    <!-- IMAGES SCRAPER -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title images">// IMAGE DOWNLOADER</span>
+        <span class="status-badge" id="images-status">--</span>
+      </div>
+      <div class="progress-container">
+        <div class="progress-label">
+          <span>IMAGES DOWNLOADED</span>
+          <span class="progress-pct" id="images-pct" style="color:var(--magenta)">0%</span>
+        </div>
+        <div class="progress-bar-outer">
+          <div class="progress-bar-inner images" id="images-bar" style="width:0%"></div>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-label">DOWNLOADED</div>
+          <div class="stat-value" id="images-done" style="color:var(--magenta)">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">TOTAL TARGET</div>
+          <div class="stat-value" id="images-total" style="color:var(--magenta)">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">ERRORS</div>
+          <div class="stat-value" id="images-errors" style="color:var(--magenta)">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">SPEED</div>
+          <div class="stat-value" id="images-rate" style="color:var(--magenta)">--</div>
+        </div>
+      </div>
+      <div class="log-window">
+        <span class="prompt" style="color:var(--magenta)">&gt;</span> <span id="images-log">waiting...</span>
+      </div>
+    </div>
+
+    <!-- COMMENTS SCRAPER -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title comments">// COMMENTS SCRAPER</span>
+        <span class="status-badge" id="comments-status">--</span>
+      </div>
+      <div class="progress-container">
+        <div class="progress-label">
+          <span>PLACES WITH COMMENTS</span>
+          <span class="progress-pct" id="comments-pct" style="color:var(--amber)">0%</span>
+        </div>
+        <div class="progress-bar-outer">
+          <div class="progress-bar-inner comments" id="comments-bar" style="width:0%"></div>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-label">PLACES DONE</div>
+          <div class="stat-value" id="comments-done" style="color:var(--amber)">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">PLACES TOTAL</div>
+          <div class="stat-value" id="comments-places-total" style="color:var(--amber)">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">COMMENTS</div>
+          <div class="stat-value" id="comments-count" style="color:var(--amber)">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">SPEED</div>
+          <div class="stat-value" id="comments-rate" style="color:var(--amber)">--</div>
+        </div>
+      </div>
+      <div class="log-window">
+        <span class="prompt" style="color:var(--amber)">&gt;</span> <span id="comments-log">waiting...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- DB OVERVIEW -->
+  <div class="db-panel">
+    <div class="panel-header">
+      <span class="panel-title" style="color:var(--green)">// DATABASE TOTALS</span>
+    </div>
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-label">PLACES</div>
+        <div class="stat-value" id="db-places">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">COMMENTS</div>
+        <div class="stat-value" id="db-comments">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">IMAGES</div>
+        <div class="stat-value" id="db-images">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">GRID CELLS</div>
+        <div class="stat-value" id="db-grid">--</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <div class="footer">
+    LAST UPDATE: <span class="update-time" id="last-update">--</span>
+    &nbsp;&nbsp;|&nbsp;&nbsp;
+    REFRESH: 5s
+    &nbsp;&nbsp;|&nbsp;&nbsp;
+    <span style="color:#444">[ PARK4NIGHT-OPEN // MAINFIRE ]</span>
+  </div>
+
+</div>
+
+<script>
+const fmt = n => n == null ? '--' : Number(n).toLocaleString();
+
+function updateDashboard(data) {
+  const s = data.scrapers;
+  const db = data.db;
+
+  // --- GRID SCRAPER ---
+  const sc = s.scraper;
+  document.getElementById('scraper-pct').textContent = sc.pct + '%';
+  document.getElementById('scraper-bar').style.width = sc.pct + '%';
+  document.getElementById('scraper-cells').textContent = fmt(sc.grid_done);
+  document.getElementById('scraper-total').textContent = fmt(sc.grid_total);
+  document.getElementById('scraper-places').textContent = fmt(sc.places_found);
+  document.getElementById('scraper-rate').textContent = sc.rate || '--';
+  document.getElementById('scraper-log').textContent = sc.raw ? sc.raw.substring(0, 120) : 'no recent activity';
+
+  const scRunning = sc.rate && sc.current > 0;
+  const scBadge = document.getElementById('scraper-status');
+  scBadge.textContent = scRunning ? 'ACTIVE' : 'IDLE';
+  scBadge.className = 'status-badge ' + (scRunning ? 'running' : 'idle');
+
+  // --- IMAGES ---
+  const im = s.images;
+  document.getElementById('images-pct').textContent = im.pct + '%';
+  document.getElementById('images-bar').style.width = im.pct + '%';
+  document.getElementById('images-done').textContent = fmt(im.downloaded);
+  document.getElementById('images-total').textContent = fmt(im.total);
+  document.getElementById('images-errors').textContent = im.postfix?.err || '0';
+  document.getElementById('images-rate').textContent = im.rate || '--';
+  document.getElementById('images-log').textContent = im.raw ? im.raw.substring(0, 120) : 'no recent activity';
+
+  const imRunning = im.rate && im.current > 0;
+  const imBadge = document.getElementById('images-status');
+  imBadge.textContent = imRunning ? 'ACTIVE' : 'IDLE';
+  imBadge.className = 'status-badge ' + (imRunning ? 'running' : 'idle');
+
+  // --- COMMENTS ---
+  const co = s.comments;
+  document.getElementById('comments-pct').textContent = co.pct + '%';
+  document.getElementById('comments-bar').style.width = co.pct + '%';
+  document.getElementById('comments-done').textContent = fmt(co.places_done);
+  document.getElementById('comments-places-total').textContent = fmt(co.places_total);
+  document.getElementById('comments-count').textContent = fmt(co.comments_total);
+  document.getElementById('comments-rate').textContent = co.rate || '--';
+  document.getElementById('comments-log').textContent = co.raw ? co.raw.substring(0, 120) : 'no recent activity';
+
+  const coRunning = co.rate && co.current > 0;
+  const coBadge = document.getElementById('comments-status');
+  coBadge.textContent = coRunning ? 'ACTIVE' : 'IDLE';
+  coBadge.className = 'status-badge ' + (coRunning ? 'running' : 'idle');
+
+  // --- DB TOTALS ---
+  document.getElementById('db-places').textContent = fmt(db.places);
+  document.getElementById('db-comments').textContent = fmt(db.comments);
+  document.getElementById('db-images').textContent = fmt(im.downloaded);
+  document.getElementById('db-grid').textContent = fmt(db.grid_done) + ' / ' + fmt(sc.grid_total);
+
+  // --- TICKER ---
+  const parts = [
+    `GRID: ${sc.pct}% (${fmt(sc.grid_done)}/${fmt(sc.grid_total)})`,
+    `PLACES: ${fmt(db.places)}`,
+    `IMAGES: ${im.pct}% (${fmt(im.downloaded)}/${fmt(im.total)})`,
+    `COMMENTS: ${co.pct}% (${fmt(co.places_done)}/${fmt(co.places_total)} places)`,
+    `TOTAL COMMENTS: ${fmt(db.comments)}`,
+  ];
+  document.getElementById('ticker').textContent =
+    '\u2588\u2588 ' + parts.join('  \u2502  ') + '  \u2588\u2588';
+
+  // --- TIMESTAMP ---
+  document.getElementById('last-update').textContent = new Date().toLocaleTimeString();
+}
+
+async function poll() {
+  try {
+    const resp = await fetch('/api/status');
+    const data = await resp.json();
+    updateDashboard(data);
+  } catch (e) {
+    document.getElementById('ticker').textContent =
+      '\u26a0 CONNECTION LOST - RETRYING...';
+  }
+}
+
+// Poll every 5 seconds
+poll();
+setInterval(poll, 5000);
+</script>
+</body>
+</html>
